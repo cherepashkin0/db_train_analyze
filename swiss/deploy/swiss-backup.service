@@ -1,0 +1,9 @@
+[Unit]
+Description=Swiss train data: database backup
+Requires=docker.service
+After=docker.service
+OnFailure=swiss-notify@%N.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/db_train_analyze/swiss/deploy/backup.sh

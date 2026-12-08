@@ -1,0 +1,6 @@
+[Unit]
+Description=Telegram alert about %i
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /opt/db_train_analyze/swiss/deploy/notify.sh %i

@@ -1,0 +1,66 @@
+name: swiss
+
+x-db-env: &db-env
+  PGHOST: postgres
+  PGUSER: swiss
+  PGDATABASE: swiss
+  PGPASSWORD: ${SWISS_DB_PASSWORD:?задайте SWISS_DB_PASSWORD в swiss/.env}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: swiss
+      POSTGRES_DB: swiss
+      POSTGRES_PASSWORD: ${SWISS_DB_PASSWORD:?задайте SWISS_DB_PASSWORD в swiss/.env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # -h нужен: при первом старте временный сервер слушает только сокет
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "swiss", "-d", "swiss"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    logging: *logging
+
+  # Разовая задача: запускается таймером через "docker compose run".
+  collector:
+    build: .
+    image: swiss-app:local
+    profiles: [job]
+    environment: *db-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dashboard:
+    build: .
+    image: swiss-app:local
+    restart: unless-stopped
+    entrypoint:
+      - streamlit
+      - run
+      - dashboard.py
+      - --server.port=8501
+      - --server.address=0.0.0.0
+      - --browser.gatherUsageStats=false
+    command: []
+    environment: *db-env
+    # Только localhost: порты Docker обходят ufw. Доступ через SSH-туннель.
+    ports:
+      - "127.0.0.1:8503:8501"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    logging: *logging
+
+volumes:
+  postgres_data:

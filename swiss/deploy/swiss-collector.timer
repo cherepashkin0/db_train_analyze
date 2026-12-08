@@ -1,0 +1,10 @@
+[Unit]
+Description=Swiss train data: twice a day
+
+[Timer]
+OnCalendar=*-*-* 10:00 Europe/Zurich
+OnCalendar=*-*-* 18:00 Europe/Zurich
+Persistent=true
+
+[Install]
+WantedBy=timers.target

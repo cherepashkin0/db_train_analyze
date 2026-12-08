@@ -1,0 +1,9 @@
+[Unit]
+Description=Swiss train data: daily backup
+
+[Timer]
+OnCalendar=*-*-* 03:30 Europe/Zurich
+Persistent=true
+
+[Install]
+WantedBy=timers.target
