@@ -1,6 +1,6 @@
 # Настройка сбора швейцарских данных на Hetzner
 
-Все команды выполняются на сервере под `root`, если не сказано другое. `IP` замените на адрес сервера.
+Проект лежит в `/home/myadmin/coding/db_train_analyze`, всё запускается от пользователя `myadmin`. `sudo` нужен только там, где он написан. `hetzner` — имя сервера из `~/.ssh/config`.
 
 ## 0. На вашем компьютере: отправить ветку на GitHub
 
@@ -16,7 +16,7 @@ git -C C:\vsevolod\coding\db_train_analyze push -u origin feature/swiss-collecto
 ## 1. Проверить сервер
 
 ```bash
-ssh root@IP
+ssh hetzner
 cat /etc/os-release
 free -h
 df -h /
@@ -29,41 +29,40 @@ df -h /
 Сначала убедитесь, что вход по SSH-ключу работает (вас не спрашивают пароль сервера). Только после этого отключайте вход по паролю.
 
 ```bash
-apt-get update && apt-get upgrade -y
-apt-get install -y ufw unattended-upgrades ca-certificates curl git
-ufw allow OpenSSH
-ufw enable
+sudo apt-get update && sudo apt-get upgrade -y
+sudo apt-get install -y ufw unattended-upgrades ca-certificates curl git
+sudo ufw limit OpenSSH
+sudo ufw enable
 ```
 
 ```bash
-echo "PasswordAuthentication no" > /etc/ssh/sshd_config.d/00-no-password.conf
-systemctl reload ssh
+echo "PasswordAuthentication no" | sudo tee /etc/ssh/sshd_config.d/00-no-password.conf
+sudo systemctl reload ssh
 ```
 
-Не закрывая текущую сессию, проверьте во втором окне, что `ssh root@IP` по-прежнему пускает.
+Не закрывая текущую сессию, проверьте во втором окне, что `ssh hetzner` по-прежнему пускает.
 
-Если на сервере уже работают сайты, перед `ufw enable` разрешите их порты (например `ufw allow 80,443/tcp`).
+Если на сервере уже работают сайты, перед `ufw enable` разрешите их порты (например `sudo ufw allow 80,443/tcp`).
+
+`ufw limit` блокирует адрес после 6 и более подключений за 30 секунд: при таймауте SSH подождите минуту.
 
 ## 3. Установить Docker
 
-Официальный репозиторий ([инструкция](https://docs.docker.com/engine/install/)):
+Пропустите, если `docker compose version` уже работает. Иначе поставьте Docker Engine по [официальной инструкции](https://docs.docker.com/engine/install/ubuntu/), затем разрешите пользователю работать с ним:
 
 ```bash
-. /etc/os-release
-install -m 0755 -d /etc/apt/keyrings
-curl -fsSL https://download.docker.com/linux/$ID/gpg -o /etc/apt/keyrings/docker.asc
-chmod a+r /etc/apt/keyrings/docker.asc
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/$ID $VERSION_CODENAME stable" > /etc/apt/sources.list.d/docker.list
-apt-get update
-apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin docker-buildx-plugin
-docker compose version
+sudo usermod -aG docker myadmin
+sudo loginctl enable-linger myadmin
+sudo systemctl restart user@$(id -u).service
 ```
+
+Последняя команда нужна, чтобы пользовательские таймеры получили доступ к Docker. Она завершает процессы пользовательского systemd, включая сессии `tmux`: сначала сохраните в них работу. После неё зайдите по SSH заново.
 
 ## 4. Получить код
 
 ```bash
-git clone -b feature/swiss-collector https://github.com/cherepashkin0/db_train_analyze.git /opt/db_train_analyze
-cd /opt/db_train_analyze/swiss
+git clone -b feature/swiss-collector https://github.com/cherepashkin0/db_train_analyze.git ~/coding/db_train_analyze
+cd ~/coding/db_train_analyze/swiss
 ```
 
 ## 5. Создать бота и файл `.env`
@@ -87,16 +86,15 @@ nano .env
 docker compose up -d --build --wait postgres dashboard
 ```
 
-Первый сбор забирает все дни, которые есть на странице набора (на 08.12.2026 их было 50, это больше 30 ГБ трафика), и идёт несколько часов. Запускайте внутри `tmux`, чтобы обрыв SSH его не остановил:
+Первый сбор забирает все дни, которые есть на странице набора (на 08.12.2026 их было 50, это больше 30 ГБ трафика), на сервере это около 45 секунд на день. Запуск в фоне:
 
 ```bash
-apt-get install -y tmux
-tmux new -s sync
-docker compose run --rm collector sync
+docker compose run -d --name swiss-backfill collector sync
+docker logs -f swiss-backfill
 ```
 
-Отсоединиться: `Ctrl+B`, затем `D`. Вернуться: `tmux attach -t sync`.
-Если запуск прервался, повторите команду: загруженные дни пропускаются.
+`Ctrl+C` останавливает только просмотр лога. После окончания уберите контейнер: `docker rm swiss-backfill`.
+Если сбор прервался, повторите: загруженные дни пропускаются.
 
 Задержки по всем загруженным дням:
 
@@ -107,28 +105,29 @@ docker compose run --rm collector report
 ## 7. Включить таймеры
 
 ```bash
-cp deploy/*.service deploy/*.timer /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now swiss-collector.timer swiss-backup.timer
-systemctl list-timers 'swiss-*'
+mkdir -p ~/.config/systemd/user
+cp deploy/*.service deploy/*.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now swiss-collector.timer swiss-backup.timer
+systemctl --user list-timers 'swiss-*'
 ```
 
 Проверить сбор и бэкап прямо сейчас:
 
 ```bash
-systemctl start swiss-collector.service
-journalctl -u swiss-collector -n 20 --no-pager
-systemctl start swiss-backup.service
-ls -lh /var/backups/swiss
+systemctl --user start swiss-collector.service
+journalctl --user -u swiss-collector -n 20 --no-pager
+systemctl --user start swiss-backup.service
+ls -lh ~/backups/swiss
 ```
 
 ## 8. Проверить алерт
 
 ```bash
-systemctl start swiss-notify@test
+systemctl --user start swiss-notify@test
 ```
 
-В Telegram должно прийти сообщение «Сбой на ...: test». Если нет: `journalctl -u swiss-notify@test`.
+В Telegram должно прийти сообщение «Сбой на ...: test». Если нет: `journalctl --user -u swiss-notify@test`.
 
 Алерт приходит, когда сбор или бэкап завершился ошибкой, в том числе когда самые свежие данные старше 3 дней. Если выключен весь сервер, алерта не будет.
 
@@ -137,14 +136,14 @@ systemctl start swiss-notify@test
 Бэкапы лежат на том же диске и не спасут, если пропадёт сервер. Либо включите Backups в Hetzner Console (платно), либо время от времени забирайте копии на компьютер:
 
 ```powershell
-scp "root@IP:/var/backups/swiss/*.dump" C:\vsevolod\backups\
+scp "hetzner:backups/swiss/*.dump" C:\vsevolod\backups\
 ```
 
 Восстановить копию (текущие таблицы будут заменены):
 
 ```bash
-cd /opt/db_train_analyze/swiss
-docker compose exec -T postgres pg_restore -U swiss -d swiss --clean --if-exists < /var/backups/swiss/ИМЯ.dump
+cd ~/coding/db_train_analyze/swiss
+docker compose exec -T postgres pg_restore -U swiss -d swiss --clean --if-exists < ~/backups/swiss/ИМЯ.dump
 ```
 
 ## 10. Открыть дашборд
@@ -152,7 +151,7 @@ docker compose exec -T postgres pg_restore -U swiss -d swiss --clean --if-exists
 На компьютере:
 
 ```powershell
-ssh -L 8503:127.0.0.1:8503 root@IP
+ssh -L 8503:127.0.0.1:8503 hetzner
 ```
 
 Пока окно открыто, дашборд доступен на http://localhost:8503.
@@ -160,13 +159,13 @@ ssh -L 8503:127.0.0.1:8503 root@IP
 ## Обновление кода
 
 ```bash
-cd /opt/db_train_analyze
+cd ~/coding/db_train_analyze
 git pull
 cd swiss
 docker compose build
 docker compose up -d dashboard
-cp deploy/*.service deploy/*.timer /etc/systemd/system/
-systemctl daemon-reload
+cp deploy/*.service deploy/*.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
 ```
 
 ## Место на диске

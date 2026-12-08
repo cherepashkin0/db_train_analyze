@@ -3,7 +3,7 @@
 set -eu
 umask 077
 
-backup_dir="${BACKUP_DIR:-/var/backups/swiss}"
+backup_dir="${BACKUP_DIR:-$HOME/backups/swiss}"
 cd "$(dirname "$0")/.."
 mkdir -p "$backup_dir"
 

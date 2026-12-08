@@ -1,13 +1,10 @@
 [Unit]
 Description=Swiss train data: load new days
-Requires=docker.service
-Wants=network-online.target
-After=docker.service network-online.target
 OnFailure=swiss-notify@%N.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/opt/db_train_analyze/swiss
+WorkingDirectory=%h/coding/db_train_analyze/swiss
 ExecStartPre=/usr/bin/docker compose up -d --wait postgres
 ExecStart=/usr/bin/docker compose run --rm -T collector sync
 TimeoutStartSec=12h

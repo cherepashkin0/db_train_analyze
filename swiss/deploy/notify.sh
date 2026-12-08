@@ -16,7 +16,7 @@ if [ -z "$token" ] || [ -z "$chat_id" ]; then
     exit 1
 fi
 
-log="$(journalctl -u "$unit.service" -n 15 --no-pager -o cat 2>/dev/null | tail -c 2000)"
+log="$(journalctl --user -u "$unit.service" -n 15 --no-pager -o cat 2>/dev/null | tail -c 2000)"
 
 curl --fail --silent --show-error --max-time 30 \
     --data-urlencode "chat_id=$chat_id" \

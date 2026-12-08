@@ -201,7 +201,7 @@ def report(db):
         raise SystemExit("В базе пока нет данных, сначала выполните sync.")
     print(f"Период {first} .. {last}, дней: {days}")
     table(db, "Всего", "'все поезда'")
-    table(db, "По дням", "day")
+    table(db, "По дням", "day", limit="ALL")
     table(db, "По дням недели (1 = понедельник)", "extract(isodow FROM day)::int")
     table(db, "По типам поездов", "category", "2 DESC", minimum=1000, limit=15)
     table(db, "Худшие станции", "station", "3", minimum=100 * days, limit=15)
