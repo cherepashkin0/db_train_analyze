@@ -1,0 +1,9 @@
+aiohttp
+aiolimiter
+tenacity
+python-dotenv
+pandas
+pyarrow
+lxml
+xmltodict
+clickhouse-connect
